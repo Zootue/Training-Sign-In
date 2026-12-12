@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trane BAS Training Sign-In</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<script src="api.js"></script>
+<style>
+  :root {
+    --bg: #f3f5f7; --card: #ffffff; --ink: #17202a; --muted: #5b6672; --line: #cfd6dd;
+    --accent: #0b5cab; --accent-ink: #ffffff; --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12171c; --card: #1b222a; --ink: #e8edf2; --muted: #9aa6b2;
+      --line: #36424e; --accent: #5aa2e8; --accent-ink: #0a1620; --danger: #f2877f; }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif; line-height: 1.45; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 8px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+  label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 6px; }
+  input[type="text"] { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 48px; }
+  input:focus-visible, button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .field { margin-bottom: 14px; }
+  .sigwrap { position: relative; }
+  canvas#pad { display: block; width: 100%; height: 170px; background: #ffffff;
+    border: 1px solid var(--line); border-radius: 8px; touch-action: none; cursor: crosshair; }
+  .sigline { position: absolute; left: 14px; right: 14px; bottom: 38px; border-bottom: 1px solid #b9c1c9; pointer-events: none; }
+  .sighint { position: absolute; left: 16px; bottom: 14px; font-size: 0.8rem; color: #6b7580; pointer-events: none; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 20px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .msg { min-height: 1.4em; margin-top: 10px; font-size: 0.95rem; }
+  .msg.err { color: var(--danger); }
+  .done { text-align: center; padding: 30px 18px; }
+  .done .big { font-size: 1.4rem; font-weight: 700; margin: 0 0 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>Trane BAS Training</h1>
+  <p class="sub" id="classLine">Checking sign-in...</p>
+
+  <section class="card" id="closed" hidden>
+    <p style="margin:0;" id="closedText">Sign-in for this class is closed. Ask your instructor for the current QR code.</p>
+  </section>
+
+  <section class="card" id="form" hidden aria-labelledby="signHeading">
+    <h2 id="signHeading" style="font-size:1.15rem;margin:0 0 12px;">Sign in</h2>
+    <div class="field">
+      <label for="first">First name</label>
+      <input type="text" id="first" autocomplete="given-name" autocapitalize="words" maxlength="60">
+    </div>
+    <div class="field">
+      <label for="last">Last name</label>
+      <input type="text" id="last" autocomplete="family-name" autocapitalize="words" maxlength="60">
+    </div>
+    <label for="pad">Signature</label>
+    <div class="sigwrap">
+      <canvas id="pad" tabindex="0" aria-label="Signature area. Draw your signature with your finger, stylus, or mouse."></canvas>
+      <div class="sigline"></div>
+      <div class="sighint">Sign above the line</div>
+    </div>
+    <div class="btns">
+      <button type="button" class="primary" id="submit">Sign in</button>
+      <button type="button" id="clearSig">Clear signature</button>
+    </div>
+    <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="card done" id="done" hidden role="status">
+    <p class="big">You're signed in.</p>
+    <p id="doneText" style="margin:0 0 16px;color:var(--muted);"></p>
+    <button type="button" id="another">Sign in another person on this phone</button>
+  </section>
+</main>
+
+<script>
+(function () {
+  var CODE = (new URLSearchParams(location.search).get('s') || '').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 12);
+  var $ = function (id) { return document.getElementById(id); };
+  var msgEl = $('msg');
+  function say(t, kind) { msgEl.textContent = t; msgEl.className = 'msg ' + (kind || ''); }
+  function prettyDate(s) {
+    if (!s) return '';
+    var p = s.split('-');
+    return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  // ---- Signature pad ----
+  var canvas = $('pad'), ctx = canvas.getContext('2d');
+  var drawing = false, hasInk = false, last = null;
+  var minX, minY, maxX, maxY;
+  function resetBox() { minX = minY = Infinity; maxX = maxY = -Infinity; }
+  function grow(p) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
+  resetBox();
+  var lastW = 0;
+  function sizeCanvas(force) {
+    var ratio = window.devicePixelRatio || 1;
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    // Phones fire "resize" when the address bar or keyboard moves. Only redo the
+    // canvas when its width really changed, so a signature in progress is kept.
+    if (!force && w === lastW) return;
+    lastW = w;
+    var copy = null;
+    if (hasInk) {
+      copy = document.createElement('canvas');
+      copy.width = canvas.width; copy.height = canvas.height;
+      copy.getContext('2d').drawImage(canvas, 0, 0);
+    }
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+    if (copy) ctx.drawImage(copy, 0, 0, copy.width, copy.height, 0, 0, w, h);
+    ctx.strokeStyle = '#0a0a0a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  }
+  function pos(e) { var r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function begin(p) {
+    var a = document.activeElement;
+    if (a && a !== canvas && a.blur) a.blur(); // close the phone keyboard
+    drawing = true; last = p; grow(p);
+    ctx.beginPath(); ctx.arc(p.x, p.y, 1.2, 0, Math.PI * 2); ctx.fillStyle = '#0a0a0a'; ctx.fill();
+    hasInk = true;
+  }
+  function move(p) {
+    if (!drawing) return;
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; grow(p);
+  }
+  function stop() { drawing = false; }
+  if (window.PointerEvent) {
+    canvas.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
+      begin(pos(e));
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!drawing) return; e.preventDefault();
+      var list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+      if (list.length) list.forEach(function (ce) { move(pos(ce)); }); else move(pos(e));
+    });
+    canvas.addEventListener('pointerup', stop);
+    canvas.addEventListener('pointercancel', stop);
+  } else {
+    canvas.addEventListener('touchstart', function (e) { e.preventDefault(); begin(pos(e.touches[0])); }, { passive: false });
+    canvas.addEventListener('touchmove', function (e) { e.preventDefault(); move(pos(e.touches[0])); }, { passive: false });
+    canvas.addEventListener('touchend', stop);
+    canvas.addEventListener('touchcancel', stop);
+    canvas.addEventListener('mousedown', function (e) { begin(pos(e)); });
+    canvas.addEventListener('mousemove', function (e) { move(pos(e)); });
+    window.addEventListener('mouseup', stop);
+  }
+  // Stop the page from scrolling while a finger is on the signature box.
+  canvas.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+  function clearSig() {
+    hasInk = false; resetBox();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  }
+  $('clearSig').addEventListener('click', function () { clearSig(); say(''); });
+
+  // Crop to the ink, shrink, and encode small enough for one sheet cell.
+  function exportSig() {
+    var ratio = canvas.width / canvas.clientWidth;
+    var pad = 6;
+    var sx = Math.max(0, (minX - pad) * ratio), sy = Math.max(0, (minY - pad) * ratio);
+    var ex = Math.min(canvas.width, (maxX + pad) * ratio), ey = Math.min(canvas.height, (maxY + pad) * ratio);
+    var sw = Math.max(1, ex - sx), sh = Math.max(1, ey - sy);
+    var sizes = [[480, 120], [360, 90], [240, 60]];
+    for (var i = 0; i < sizes.length; i++) {
+      var sc = Math.min(sizes[i][0] / sw, sizes[i][1] / sh, 1);
+      var out = document.createElement('canvas');
+      out.width = Math.max(1, Math.round(sw * sc)); out.height = Math.max(1, Math.round(sh * sc));
+      var o = out.getContext('2d');
+      o.fillStyle = '#ffffff'; o.fillRect(0, 0, out.width, out.height);
+      o.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      var png = out.toDataURL('image/png');
+      if (png.length < 45000) return png;
+      var jpg = out.toDataURL('image/jpeg', 0.7);
+      if (jpg.length < 45000) return jpg;
+    }
+    return null;
+  }
+
+  // ---- Flow ----
+  function showForm(info) {
+    $('classLine').textContent = (info.site ? info.site + ' – ' : '') + prettyDate(info.date);
+    $('form').hidden = false; $('closed').hidden = true; $('done').hidden = true;
+    sizeCanvas(true);
+  }
+  function showClosed(text) {
+    $('classLine').textContent = '';
+    if (text) $('closedText').textContent = text;
+    $('closed').hidden = false; $('form').hidden = true; $('done').hidden = true;
+  }
+
+  var info = null;
+  if (window.API_MISSING) { showClosed('This page is not set up yet: the Google web app link is missing from api.js.'); }
+  else if (!CODE) { showClosed('This link is missing its class code. Scan the QR code your instructor shows.'); }
+  else {
+    google.script.run
+      .withSuccessHandler(function (r) { if (r && r.ok) { info = r; showForm(r); } else showClosed(); })
+      .withFailureHandler(function () { showClosed('Could not reach the sign-in sheet. Check your connection and reload this page.'); })
+      .getClassInfo(CODE);
+  }
+
+  var busy = false;
+  $('submit').addEventListener('click', function () {
+    if (busy) return;
+    var first = $('first').value.trim(), lastName = $('last').value.trim();
+    if (!first) { say('Enter your first name.', 'err'); $('first').focus(); return; }
+    if (!lastName) { say('Enter your last name.', 'err'); $('last').focus(); return; }
+    if (!hasInk) { say('Sign in the signature box.', 'err'); return; }
+    var sig = exportSig();
+    if (!sig) { say('That signature is too detailed to save. Clear it and sign again.', 'err'); return; }
+    busy = true; $('submit').disabled = true; say('Sending...');
+    google.script.run
+      .withSuccessHandler(function (r) {
+        busy = false; $('submit').disabled = false; say('');
+        var t = new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        $('doneText').textContent = first + ' ' + lastName + ', signed at ' + t + '. You can close this page.';
+        $('form').hidden = true; $('done').hidden = false;
+      })
+      .withFailureHandler(function (err) {
+        busy = false; $('submit').disabled = false;
+        var m = String((err && err.message) || '').replace(/^(Exception|Error):\s*/, '');
+        say(m || 'Could not send. Try again.', 'err');
+      })
+      .submitSignIn(CODE, first, lastName, sig);
+  });
+
+  $('another').addEventListener('click', function () {
+    $('first').value = ''; $('last').value = ''; clearSig(); say('');
+    if (info) showForm(info);
+    $('first').focus();
+  });
+
+  window.addEventListener('resize', function () { if (!$('form').hidden) sizeCanvas(false); });
+})();
+</script>
+</body>
+</html>

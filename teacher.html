@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BAS Sign-In Instructor</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#4B5320">
+<meta name="apple-mobile-web-app-title" content="BAS Sign-In">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<script src="api.js"></script>
+<style>
+  :root {
+    --bg: #f3f5f7; --card: #ffffff; --ink: #17202a; --muted: #5b6672; --line: #cfd6dd;
+    --accent: #0b5cab; --accent-ink: #ffffff; --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12171c; --card: #1b222a; --ink: #e8edf2; --muted: #9aa6b2;
+      --line: #36424e; --accent: #5aa2e8; --accent-ink: #0a1620; --danger: #f2877f; }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif; line-height: 1.45; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.9rem; margin: 8px 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.15rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 6px; }
+  input[type="text"], input[type="date"], input[type="password"] { width: 100%; font: inherit; font-size: 16px; color: var(--ink);
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 48px; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .field { margin-bottom: 14px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  button, a.btn { font: inherit; font-weight: 600; min-height: 48px; padding: 0 20px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
+    display: inline-flex; align-items: center; text-decoration: none; }
+  button.primary, a.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .msg { min-height: 1.4em; margin-top: 10px; font-size: 0.95rem; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--accent); }
+  .qrbox { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+  .qr { background: #fff; padding: 10px; border-radius: 8px; border: 1px solid var(--line); line-height: 0; }
+  .qr img { width: 240px; height: 240px; image-rendering: pixelated; }
+  .qrinfo { flex: 1 1 220px; min-width: 0; }
+  .code { font-size: 1.6rem; font-weight: 700; letter-spacing: 0.12em; }
+  .link { word-break: break-all; font-size: 0.85rem; color: var(--muted); }
+  .badge { display: inline-block; font-size: 0.85rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid currentColor; }
+  .badge.open { color: #1e7d32; } .badge.closed { color: var(--danger); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .toolbar h2 { margin: 0; }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 480px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  td img { display: block; height: 44px; max-width: 180px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+  td.n { width: 34px; color: var(--muted); }
+  .empty { color: var(--muted); padding: 14px 4px; }
+  .confirm { border: 1px solid var(--danger); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .confirm p { margin: 0 0 10px; }
+  .rm { min-height: 36px; padding: 0 12px; font-size: 0.85rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>Trane BAS Training<span id="siteHead"></span></h1>
+  <p class="sub">Instructor page</p>
+
+  <!-- Passcode -->
+  <section class="card" id="lock">
+    <h2>Enter your passcode</h2>
+    <label for="pass">Passcode</label>
+    <input type="password" id="pass" inputmode="numeric" autocomplete="off" style="max-width:220px;">
+    <div class="btns"><button type="button" class="primary" id="unlock">Unlock</button></div>
+    <div class="msg err" id="lockMsg"></div>
+  </section>
+
+  <div id="main" hidden>
+    <!-- Class details -->
+    <section class="card" aria-labelledby="setupHeading">
+      <h2 id="setupHeading">Class</h2>
+      <div class="row">
+        <div class="field">
+          <label for="site">Customer site name</label>
+          <input type="text" id="site" autocomplete="off" autocapitalize="words" maxlength="120">
+        </div>
+        <div class="field">
+          <label for="date">Training date</label>
+          <input type="date" id="date">
+        </div>
+      </div>
+      <div class="btns" style="margin-top:0;">
+        <button type="button" class="primary" id="start">Start new class</button>
+        <button type="button" id="saveDetails" hidden>Save site and date</button>
+        <button type="button" id="cancelNew" hidden>Cancel</button>
+      </div>
+      <div class="confirm" id="confirm" hidden role="alertdialog">
+        <p id="confirmText"></p>
+        <div class="btns" style="margin:0;">
+          <button type="button" class="danger" id="confirmYes">Yes, continue</button>
+          <button type="button" id="confirmNo">Cancel</button>
+        </div>
+      </div>
+      <div class="msg" id="setupMsg" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- QR -->
+    <section class="card" id="qrCard" hidden aria-labelledby="qrHeading">
+      <h2 id="qrHeading">Students scan to sign in <span class="badge" id="badge"></span></h2>
+      <div class="qrbox">
+        <div class="qr"><img id="qrImg" alt="QR code for the student sign-in page"></div>
+        <div class="qrinfo">
+          <div style="color:var(--muted);font-size:0.9rem;">Class code</div>
+          <div class="code" id="codeText"></div>
+          <p class="link" id="linkText"></p>
+          <div class="btns">
+            <button type="button" id="copy">Copy link</button>
+            <a class="btn" id="openHere" target="_blank" rel="noopener">Sign someone in on this phone</a>
+            <button type="button" id="toggleOpen"></button>
+          </div>
+          <div class="msg" id="qrMsg" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- List -->
+    <section class="card" id="listCard" aria-labelledby="listHeading">
+      <div class="toolbar">
+        <h2 id="listHeading">Signed in (<span id="count">0</span>)</h2>
+        <div class="btns" style="margin:0;">
+          <button type="button" id="refresh">Refresh</button>
+          <button type="button" class="primary" id="pdf">Save PDF to Google Drive</button>
+        </div>
+      </div>
+      <div class="msg" id="listMsg" role="status" aria-live="polite"></div>
+      <p id="pdfLinkWrap" hidden style="margin:0 0 12px;"><a class="btn primary" id="pdfLink" target="_blank" rel="noopener">Open the PDF</a></p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>#</th><th>First name</th><th>Last name</th><th>Signature</th><th>Signed at</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="empty">No one has signed in yet.</div>
+      <div class="btns"><button type="button" id="lockBtn">Lock this page</button></div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+(function () {
+  var APP_URL = new URL('./', location.href).href; // the student page (index.html) in the same folder
+  var PASS_KEY = 'bas-signin-teacher-pass';
+  var $ = function (id) { return document.getElementById(id); };
+  var pass = '';
+  var cur = null;          // current class {code, site, date, open}
+  var entries = [];        // [{id, ts, first, last, sig}]
+  var sigCache = {};       // id -> signature data URL
+  var timer = null;
+
+  function say(el, text, kind) { $(el).textContent = text; $(el).className = 'msg ' + (kind || ''); }
+  function errText(e) { return String((e && e.message) || e || 'Something went wrong.').replace(/^(Exception|Error):\s*/, ''); }
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function prettyDate(s) {
+    if (!s) return '';
+    var p = s.split('-');
+    return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+  function timeOf(ts) { return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+  function call(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (res, rej) {
+      var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej);
+      r[fn].apply(r, args);
+    });
+  }
+  function studentUrl() { return cur ? APP_URL + '?s=' + encodeURIComponent(cur.code) : ''; }
+
+  // ---- Passcode ----
+  function unlock(p) {
+    say('lockMsg', '');
+    $('unlock').disabled = true;
+    return call('teacherState', p, []).then(function (st) {
+      pass = p;
+      try { localStorage.setItem(PASS_KEY, p); } catch (e) {}
+      $('lock').hidden = true; $('main').hidden = false;
+      apply(st);
+      startPolling();
+    }).catch(function (e) {
+      try { localStorage.removeItem(PASS_KEY); } catch (x) {}
+      say('lockMsg', errText(e), 'err');
+      $('pass').value = ''; $('pass').focus();
+    }).then(function () { $('unlock').disabled = false; });
+  }
+  $('unlock').addEventListener('click', function () { unlock($('pass').value.trim()); });
+  $('pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') unlock($('pass').value.trim()); });
+  $('lockBtn').addEventListener('click', function () {
+    try { localStorage.removeItem(PASS_KEY); } catch (e) {}
+    location.reload();
+  });
+
+  // ---- State and rendering ----
+  function apply(st) {
+    cur = st.current;
+    entries = st.entries || [];
+    entries.forEach(function (en) { if (en.sig) sigCache[en.id] = en.sig; });
+    renderClass();
+    renderList();
+  }
+
+  var detailsDirty = false;
+  var newMode = false;   // true while the instructor is filling in a new class
+  function renderClass() {
+    var showCur = cur && !newMode;
+    if (!detailsDirty && !newMode) {
+      $('site').value = cur ? (cur.site || '') : '';
+      $('date').value = cur ? cur.date : ($('date').value || todayStr());
+    }
+    $('siteHead').textContent = showCur && cur.site ? ' – ' + cur.site : '';
+    $('saveDetails').hidden = !showCur;
+    $('cancelNew').hidden = !(newMode && cur);
+    $('start').textContent = showCur ? 'Start new class' : 'Create class and QR code';
+    $('qrCard').hidden = !showCur;
+    $('listCard').hidden = !!newMode;
+    if (!showCur) return;
+    var url = studentUrl();
+    if ($('qrImg').getAttribute('data-for') !== url) {
+      if (typeof qrcode === 'function') {
+        // High error correction (H) so the symbol in the middle doesn't stop it scanning.
+        var qr = qrcode(0, 'H');
+        qr.addData(url);
+        qr.make();
+        $('qrImg').src = qr.createDataURL(8, 2);
+        $('qrImg').setAttribute('data-for', url);
+        addQrSymbol(qr, url);
+      } else {
+        say('qrMsg', 'The QR code tool did not load. Check the connection and reload. Students can still use the link below.', 'err');
+      }
+    }
+    $('codeText').textContent = cur.code;
+    $('linkText').textContent = url;
+    $('openHere').href = url;
+    $('badge').textContent = cur.open ? 'Open' : 'Closed';
+    $('badge').className = 'badge ' + (cur.open ? 'open' : 'closed');
+    $('toggleOpen').textContent = cur.open ? 'Close sign-in' : 'Reopen sign-in';
+  }
+
+  // Draws the QR code on a canvas with the BAS Sign-In icon in the centre.
+  function addQrSymbol(qr, url) {
+    var logo = new Image();
+    logo.onload = function () {
+      if ($('qrImg').getAttribute('data-for') !== url) return;
+      var n = qr.getModuleCount(), cell = 8, quiet = 4;
+      var size = (n + quiet * 2) * cell;
+      var cv = document.createElement('canvas');
+      cv.width = cv.height = size;
+      var c = cv.getContext('2d');
+      c.fillStyle = '#ffffff'; c.fillRect(0, 0, size, size);
+      c.fillStyle = '#000000';
+      for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) {
+        if (qr.isDark(r, k)) c.fillRect((k + quiet) * cell, (r + quiet) * cell, cell, cell);
+      }
+      var box = Math.round(n * cell * 0.22);           // logo covers about 5% of the code
+      var pad = cell;
+      var x = Math.round((size - box) / 2), y = x;
+      c.fillStyle = '#ffffff';
+      c.fillRect(x - pad, y - pad, box + pad * 2, box + pad * 2);
+      c.drawImage(logo, x, y, box, box);
+      try { $('qrImg').src = cv.toDataURL('image/png'); } catch (e) {}
+    };
+    logo.src = 'icon-192.png';
+  }
+
+  function renderList() {
+    $('count').textContent = entries.length;
+    $('empty').style.display = entries.length ? 'none' : 'block';
+    $('rows').innerHTML = entries.map(function (en, i) {
+      var sig = sigCache[en.id] || '';
+      var safeSig = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(sig) ? sig : '';
+      return '<tr>' +
+        '<td class="n">' + (i + 1) + '</td>' +
+        '<td>' + esc(en.first) + '</td>' +
+        '<td>' + esc(en.last) + '</td>' +
+        '<td>' + (safeSig ? '<img alt="Signature of ' + esc(en.first) + ' ' + esc(en.last) + '" src="' + safeSig + '">' : '') + '</td>' +
+        '<td>' + esc(timeOf(en.ts)) + '</td>' +
+        '<td><button type="button" class="rm danger" data-id="' + esc(en.id) + '">Remove</button></td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function refresh() {
+    if (!pass) return Promise.resolve();
+    return call('teacherState', pass, Object.keys(sigCache)).then(apply).catch(function (e) {
+      say('listMsg', 'Could not refresh: ' + errText(e), 'err');
+    });
+  }
+  function startPolling() {
+    clearInterval(timer);
+    timer = setInterval(function () { if (!document.hidden) refresh(); }, 6000);
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+  $('refresh').addEventListener('click', function () { say('listMsg', ''); refresh(); });
+
+  // ---- Confirm box ----
+  var pending = null;
+  function ask(text, onYes) { pending = onYes; $('confirmText').textContent = text; $('confirm').hidden = false; $('confirmNo').focus(); }
+  $('confirmYes').addEventListener('click', function () { var f = pending; pending = null; $('confirm').hidden = true; if (f) f(); });
+  $('confirmNo').addEventListener('click', function () { pending = null; $('confirm').hidden = true; });
+
+  // ---- Class actions ----
+  $('site').addEventListener('input', function () { detailsDirty = true; });
+  $('date').addEventListener('change', function () { detailsDirty = true; });
+
+  function doStart() {
+    var date = $('date').value;
+    if (!date) { say('setupMsg', 'Enter the training date first.', 'err'); $('date').focus(); return; }
+    $('start').disabled = true; say('setupMsg', 'Starting...');
+    call('startClass', pass, $('site').value.trim(), date).then(function () {
+      detailsDirty = false; newMode = false; sigCache = {};
+      $('pdfLinkWrap').hidden = true;
+      say('setupMsg', 'New class started. Show students the QR code below.', 'ok');
+      return refresh();
+    }).catch(function (e) { say('setupMsg', errText(e), 'err'); })
+      .then(function () { $('start').disabled = false; });
+  }
+  // Step 1 for an existing class: clear the form so the new class starts clean.
+  function enterNewMode() {
+    newMode = true; detailsDirty = false;
+    $('site').value = '';
+    $('date').value = todayStr();
+    $('pdfLinkWrap').hidden = true;
+    say('qrMsg', ''); say('listMsg', '');
+    renderClass();
+    say('setupMsg', 'Enter the new site name and date, then tap Create class and QR code.');
+    $('site').focus();
+  }
+  $('start').addEventListener('click', function () {
+    if (cur && !newMode) {
+      if (entries.length) {
+        ask('Start a new class? The current list (' + entries.length + ' signed in) stays saved in your Google Sheet, but leaves this page, and the old QR code stops working once you create the new one. Save the PDF first.', enterNewMode);
+      } else enterNewMode();
+    } else doStart();
+  });
+  $('cancelNew').addEventListener('click', function () {
+    newMode = false; detailsDirty = false;
+    say('setupMsg', '');
+    renderClass(); renderList();
+  });
+
+  $('saveDetails').addEventListener('click', function () {
+    say('setupMsg', 'Saving...');
+    call('updateClass', pass, $('site').value.trim(), $('date').value).then(function () {
+      detailsDirty = false; say('setupMsg', 'Saved. The QR code did not change.', 'ok'); return refresh();
+    }).catch(function (e) { say('setupMsg', errText(e), 'err'); });
+  });
+
+  $('toggleOpen').addEventListener('click', function () {
+    if (!cur) return;
+    var want = !cur.open;
+    $('toggleOpen').disabled = true;
+    call('setOpen', pass, want).then(function () {
+      say('qrMsg', want ? 'Sign-in is open again.' : 'Sign-in is closed. The QR code no longer accepts sign-ins.', 'ok');
+      return refresh();
+    }).catch(function (e) { say('qrMsg', errText(e), 'err'); })
+      .then(function () { $('toggleOpen').disabled = false; });
+  });
+
+  $('copy').addEventListener('click', function () {
+    var url = studentUrl();
+    var done = function () { say('qrMsg', 'Link copied. You can text or email it to students.', 'ok'); };
+    var fallback = function () {
+      var ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      if (ok) done(); else say('qrMsg', 'Could not copy. Press and hold the link above to copy it.', 'err');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fallback);
+    else fallback();
+  });
+
+  $('rows').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-id]');
+    if (!b) return;
+    var id = b.getAttribute('data-id');
+    var en = entries.filter(function (x) { return x.id === id; })[0];
+    if (!en) return;
+    ask('Remove ' + en.first + ' ' + en.last + ' from the sheet?', function () {
+      call('removeEntry', pass, id).then(function () { delete sigCache[id]; return refresh(); })
+        .catch(function (e) { say('listMsg', errText(e), 'err'); });
+    });
+  });
+
+  // ---- PDF (same layout as the original app) ----
+  function loadImg(src) {
+    return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = rej; im.src = src; });
+  }
+  async function buildPdf(site, date, list) {
+    var lib = window.jspdf && window.jspdf.jsPDF;
+    if (!lib) throw new Error('The PDF tool did not load. Check the connection and reload the page.');
+    var doc = new lib({ unit: 'pt', format: 'letter' });
+    var PW = 612, PH = 792, M = 40;
+    var cols = { n: M, first: M + 28, last: M + 148, sig: M + 268, time: M + 438 };
+    var rowH = 52;
+    function header() {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(0);
+      doc.text('Trane BAS Training', M, M + 14);
+      if (site) {
+        var tw = doc.getTextWidth('Trane BAS Training');
+        var sx = M + tw + 8, avail = PW - M - sx, s = '- ' + site, fs = 20;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(fs);
+        while (fs > 10 && doc.getTextWidth(s) > avail) { fs -= 1; doc.setFontSize(fs); }
+        if (doc.getTextWidth(s) > avail) s = doc.splitTextToSize(s, avail)[0];
+        doc.text(s, sx, M + 14);
+      }
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(12);
+      doc.text('Date: ' + prettyDate(date), M, M + 36);
+      var y = M + 58;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+      doc.text('#', cols.n, y); doc.text('First name', cols.first, y); doc.text('Last name', cols.last, y);
+      doc.text('Signature', cols.sig, y); doc.text('Signed at', cols.time, y);
+      doc.setDrawColor(0); doc.setLineWidth(0.8); doc.line(M, y + 6, PW - M, y + 6);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
+      return y + 14;
+    }
+    var y = header();
+    for (var i = 0; i < list.length; i++) {
+      var en = list[i];
+      if (y + rowH > PH - M - 20) { doc.addPage(); y = header(); }
+      doc.setTextColor(0);
+      doc.text(String(i + 1), cols.n, y + 24);
+      doc.text(doc.splitTextToSize(en.first, 112)[0], cols.first, y + 24);
+      doc.text(doc.splitTextToSize(en.last, 112)[0], cols.last, y + 24);
+      var sig = sigCache[en.id];
+      if (sig) {
+        var im = await loadImg(sig);
+        var bw = 150, bh = 40;
+        var sc = Math.min(bw / im.naturalWidth, bh / im.naturalHeight);
+        var w = im.naturalWidth * sc, h = im.naturalHeight * sc;
+        doc.addImage(sig, sig.indexOf('image/jpeg') > 0 ? 'JPEG' : 'PNG', cols.sig, y + (bh - h) / 2 + 2, w, h);
+      }
+      doc.text(timeOf(en.ts), cols.time, y + 24);
+      doc.setDrawColor(150); doc.setLineWidth(0.4); doc.line(M, y + rowH - 6, PW - M, y + rowH - 6);
+      y += rowH;
+    }
+    var pages = doc.getNumberOfPages();
+    for (var p = 1; p <= pages; p++) {
+      doc.setPage(p); doc.setFontSize(9); doc.setTextColor(110);
+      doc.text('Page ' + p + ' of ' + pages + '   |   ' + list.length + ' signed in', M, PH - 24);
+    }
+    return doc;
+  }
+  window.__buildPdf = buildPdf; // used by the local test only
+
+  $('pdf').addEventListener('click', async function () {
+    if (!cur || !entries.length) { say('listMsg', 'Nothing to save yet.', 'err'); return; }
+    $('pdf').disabled = true; $('pdfLinkWrap').hidden = true;
+    say('listMsg', 'Building PDF...');
+    try {
+      await refresh();
+      var doc = await buildPdf(cur.site, cur.date, entries);
+      var dataUri = doc.output('datauristring');
+      var b64 = dataUri.slice(dataUri.indexOf(',') + 1);
+      var name = 'Trane-BAS-Training-' + (cur.site ? cur.site.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '-' : '') + cur.date + '.pdf';
+      say('listMsg', 'Saving to Google Drive...');
+      var r = await call('savePdf', pass, b64, name);
+      $('pdfLink').href = r.url;
+      $('pdfLinkWrap').hidden = false;
+      say('listMsg', 'Saved as ' + r.name + ' in the "BAS Training Sign-In PDFs" folder in your Google Drive. Open it and check every name and signature.', 'ok');
+    } catch (e) {
+      say('listMsg', 'Could not save the PDF: ' + errText(e) + ' The sign-ins are still saved in your Google Sheet.', 'err');
+    }
+    $('pdf').disabled = false;
+  });
+
+  // ---- Start ----
+  var saved = null;
+  try { saved = localStorage.getItem(PASS_KEY); } catch (e) {}
+  $('date').value = todayStr();
+  if (window.API_MISSING) {
+    $('unlock').disabled = true;
+    say('lockMsg', 'This page is not set up yet: the Google web app link is missing from api.js.', 'err');
+  } else if (saved) unlock(saved); else $('pass').focus();
+})();
+</script>
+</body>
+</html>
