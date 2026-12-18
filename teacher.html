@@ -32,6 +32,9 @@
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
   label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 6px; }
+  textarea { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 96px; resize: vertical; }
+  textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   input[type="text"], input[type="date"], input[type="password"] { width: 100%; font: inherit; font-size: 16px; color: var(--ink);
     background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 48px; }
   input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -97,9 +100,13 @@
           <input type="date" id="date">
         </div>
       </div>
+      <div class="field">
+        <label for="notes">Class notes <span style="font-weight:400;color:var(--muted);">(optional, printed on the PDF)</span></label>
+        <textarea id="notes" rows="4" maxlength="2000"></textarea>
+      </div>
       <div class="btns" style="margin-top:0;">
         <button type="button" class="primary" id="start">Start new class</button>
-        <button type="button" id="saveDetails" hidden>Save site and date</button>
+        <button type="button" id="saveDetails" hidden>Save class details</button>
         <button type="button" id="cancelNew" hidden>Cancel</button>
       </div>
       <div class="confirm" id="confirm" hidden role="alertdialog">
@@ -229,6 +236,7 @@
     var showCur = cur && !newMode;
     if (!detailsDirty && !newMode) {
       $('site').value = cur ? (cur.site || '') : '';
+      $('notes').value = cur ? (cur.notes || '') : '';
       $('date').value = cur ? cur.date : ($('date').value || todayStr());
     }
     $('siteHead').textContent = showCur && cur.site ? ' – ' + cur.site : '';
@@ -324,13 +332,14 @@
 
   // ---- Class actions ----
   $('site').addEventListener('input', function () { detailsDirty = true; });
+  $('notes').addEventListener('input', function () { detailsDirty = true; });
   $('date').addEventListener('change', function () { detailsDirty = true; });
 
   function doStart() {
     var date = $('date').value;
     if (!date) { say('setupMsg', 'Enter the training date first.', 'err'); $('date').focus(); return; }
     $('start').disabled = true; say('setupMsg', 'Starting...');
-    call('startClass', pass, $('site').value.trim(), date).then(function () {
+    call('startClass', pass, $('site').value.trim(), date, $('notes').value).then(function () {
       detailsDirty = false; newMode = false; sigCache = {};
       $('pdfLinkWrap').hidden = true;
       say('setupMsg', 'New class started. Show students the QR code below.', 'ok');
@@ -342,6 +351,7 @@
   function enterNewMode() {
     newMode = true; detailsDirty = false;
     $('site').value = '';
+    $('notes').value = '';
     $('date').value = todayStr();
     $('pdfLinkWrap').hidden = true;
     say('qrMsg', ''); say('listMsg', '');
@@ -364,7 +374,7 @@
 
   $('saveDetails').addEventListener('click', function () {
     say('setupMsg', 'Saving...');
-    call('updateClass', pass, $('site').value.trim(), $('date').value).then(function () {
+    call('updateClass', pass, $('site').value.trim(), $('date').value, $('notes').value).then(function () {
       detailsDirty = false; say('setupMsg', 'Saved. The QR code did not change.', 'ok'); return refresh();
     }).catch(function (e) { say('setupMsg', errText(e), 'err'); });
   });
@@ -409,14 +419,19 @@
   function loadImg(src) {
     return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = rej; im.src = src; });
   }
-  async function buildPdf(site, date, list) {
+  async function buildPdf(site, date, list, notes) {
     var lib = window.jspdf && window.jspdf.jsPDF;
     if (!lib) throw new Error('The PDF tool did not load. Check the connection and reload the page.');
     var doc = new lib({ unit: 'pt', format: 'letter' });
     var PW = 612, PH = 792, M = 40;
     var cols = { n: M, first: M + 28, last: M + 148, sig: M + 268, time: M + 438 };
     var rowH = 52;
-    function header() {
+    var notesLines = [];
+    if (notes && notes.trim()) {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+      notesLines = doc.splitTextToSize(notes.trim(), PW - 2 * M - 40);
+    }
+    function header(first) {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(0);
       doc.text('Trane BAS Training', M, M + 14);
       if (site) {
@@ -430,6 +445,13 @@
       doc.setFont('helvetica', 'normal'); doc.setFontSize(12);
       doc.text('Date: ' + prettyDate(date), M, M + 36);
       var y = M + 58;
+      if (first && notesLines.length) {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+        doc.text('Notes:', M, M + 56);
+        doc.setFont('helvetica', 'normal');
+        doc.text(notesLines, M + 40, M + 56, { lineHeightFactor: 1.3 });
+        y = M + 56 + notesLines.length * 13 + 20;
+      }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
       doc.text('#', cols.n, y); doc.text('First name', cols.first, y); doc.text('Last name', cols.last, y);
       doc.text('Signature', cols.sig, y); doc.text('Signed at', cols.time, y);
@@ -437,10 +459,10 @@
       doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
       return y + 14;
     }
-    var y = header();
+    var y = header(true);
     for (var i = 0; i < list.length; i++) {
       var en = list[i];
-      if (y + rowH > PH - M - 20) { doc.addPage(); y = header(); }
+      if (y + rowH > PH - M - 20) { doc.addPage(); y = header(false); }
       doc.setTextColor(0);
       doc.text(String(i + 1), cols.n, y + 24);
       doc.text(doc.splitTextToSize(en.first, 112)[0], cols.first, y + 24);
@@ -467,12 +489,17 @@
   window.__buildPdf = buildPdf; // used by the local test only
 
   $('pdf').addEventListener('click', async function () {
-    if (!cur || !entries.length) { say('listMsg', 'Nothing to save yet.', 'err'); return; }
+    if (!cur) { say('listMsg', 'Nothing to save yet.', 'err'); return; }
     $('pdf').disabled = true; $('pdfLinkWrap').hidden = true;
     say('listMsg', 'Building PDF...');
     try {
+      if (detailsDirty && !newMode) {   // save typed notes/site first so the PDF matches
+        await call('updateClass', pass, $('site').value.trim(), $('date').value, $('notes').value);
+        detailsDirty = false;
+      }
       await refresh();
-      var doc = await buildPdf(cur.site, cur.date, entries);
+      if (!entries.length) { say('listMsg', 'Nothing to save yet.', 'err'); $('pdf').disabled = false; return; }
+      var doc = await buildPdf(cur.site, cur.date, entries, cur.notes || '');
       var dataUri = doc.output('datauristring');
       var b64 = dataUri.slice(dataUri.indexOf(',') + 1);
       var name = 'Trane-BAS-Training-' + (cur.site ? cur.site.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '-' : '') + cur.date + '.pdf';
